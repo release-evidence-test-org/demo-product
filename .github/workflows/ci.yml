@@ -1,0 +1,17 @@
+# The product team's CI pipeline. It hands an image to the managed security pipeline.
+name: CI
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  security:
+    permissions:
+      id-token: write # lets the managed security pipeline identify itself to Chainloop
+    uses: release-evidence-test-org/managed-security-pipeline/.github/workflows/scan.yml@8467d90e7ab7d029be9ee6b1467f90545ff43c5f
+    with:
+      # A stand-in until this repo builds its own image.
+      image: registry.k8s.io/pause@sha256:ee6521f290b2168b6e0935a181d4cff9be1ac3f505666ef0e3c98fae8199917a
