@@ -1,0 +1,21 @@
+# Scans an image that was already pushed, without rebuilding it, to renew its evidence.
+# The build claim will name the commit this runs on, so choose the branch the image came from.
+name: Rescan
+on:
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: The image's digest, as sha256:<hash>
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  security:
+    permissions:
+      id-token: write # lets the managed security pipeline identify itself to Chainloop
+      packages: read # lets it pull the image
+    uses: release-evidence-test-org/managed-security-pipeline/.github/workflows/scan.yml@5514f2bab905f3534e0150ba41c060668c3153d8
+    with:
+      digest: ${{ inputs.digest }}
