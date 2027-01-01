@@ -1,17 +1,59 @@
-# The product team's CI pipeline. It hands an image to the managed security pipeline.
+# The product team's CI pipeline. It tests, builds and pushes the image, then hands its
+# digest to the managed security pipeline.
 name: CI
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   workflow_dispatch:
 
 permissions: {}
 
 jobs:
+  build:
+    name: Test, build and push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test
+        run: docker build --target test .
+
+      - name: Build and push
+        id: push
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          image=ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_SHA
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+          # Without provenance the digest is the image's own, not that of an index around it.
+          docker build --provenance=false --tag "$image" .
+          docker push "$image"
+          pushed=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
+          echo "digest=${pushed#*@}" >>"$GITHUB_OUTPUT"
+
   security:
+    needs: build
     permissions:
       id-token: write # lets the managed security pipeline identify itself to Chainloop
-    uses: release-evidence-test-org/managed-security-pipeline/.github/workflows/scan.yml@8467d90e7ab7d029be9ee6b1467f90545ff43c5f
+      packages: read # lets it pull the image
+    uses: release-evidence-test-org/managed-security-pipeline/.github/workflows/scan.yml@5514f2bab905f3534e0150ba41c060668c3153d8
     with:
-      # A stand-in until this repo builds its own image.
-      image: registry.k8s.io/pause@sha256:ee6521f290b2168b6e0935a181d4cff9be1ac3f505666ef0e3c98fae8199917a
+      digest: ${{ needs.build.outputs.digest }}
+
+  # Shows that later steps can use the findings. What to do about them is this team's choice.
+  findings:
+    needs: security
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      COUNTS: ${{ needs.security.outputs.counts }}
+    steps:
+      - run: jq -r '"::notice title=Security findings::\(.critical) critical, \(.high) high, \(.unaccountedDlls) unaccounted DLLs"' <<<"$COUNTS"
